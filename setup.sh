@@ -331,12 +331,18 @@ install_virt() {
         sudo dnf install -y qemu-kvm qemu-img
     fi
 
+    # Install aarch64 system emulator for cross-architecture host-vm
+    if [ "$HOST_VM_ARCH" = "aarch64" ] && ! command -v qemu-system-aarch64 ; then
+        sudo dnf install -y qemu-system-aarch64-core
+    fi
+
     echo "allow all" > /tmp/bridge.conf
     sudo cp -fv /tmp/bridge.conf /etc/qemu/bridge.conf
     sudo chmod 4755 /usr/libexec/qemu-bridge-helper
 }
 
 clean_edk2() {
+    local arch="${1:-$HOST_VM_ARCH}"
     pushd $DIR
     if [ ! -d ISO ]; then
         mkdir -p ISO
@@ -345,15 +351,20 @@ clean_edk2() {
         rm -f  ISO/OVMF_VARS.fd
         rm -f  ISO/NvmeOfCli.efi
         rm -f  ISO/VConfig.efi
+        rm -f  "ISO/OVMF_CODE.${arch}.fd"
+        rm -f  "ISO/OVMF_VARS.${arch}.fd"
+        rm -f  "ISO/NvmeOfCli.${arch}.efi"
+        rm -f  "ISO/VConfig.${arch}.efi"
     fi
     popd
 }
 
 install_edk2_to_host() {
+    local arch="${1:-$HOST_VM_ARCH}"
     pushd $DIR
 
-    if [ ! -f ISO/OVMF_CODE.fd ]; then
-        echo "file ISO/OVMF_CODE.fd not found!"
+    if [ ! -f "ISO/OVMF_CODE.${arch}.fd" ]; then
+        echo "file ISO/OVMF_CODE.${arch}.fd not found!"
         exit 1
     fi
 
@@ -361,10 +372,10 @@ install_edk2_to_host() {
     rm -f  host-vm/vm_vars.fd
     rm -f  host-vm/eficonfig/NvmeOfCli.efi
     rm -f  host-vm/eficonfig/VConfig.efi
-    cp -fv ISO/OVMF_CODE.fd host-vm/OVMF_CODE.fd
-    cp -fv ISO/OVMF_VARS.fd host-vm/vm_vars.fd
-    cp -fv ISO/NvmeOfCli.efi host-vm/eficonfig/NvmeOfCli.efi
-    cp -fv ISO/VConfig.efi host-vm/eficonfig/VConfig.efi
+    cp -fv "ISO/OVMF_CODE.${arch}.fd" "host-vm/OVMF_CODE.${arch}.fd"
+    cp -fv "ISO/OVMF_VARS.${arch}.fd" "host-vm/OVMF_VARS.${arch}.fd"
+    cp -fv "ISO/NvmeOfCli.${arch}.efi" "host-vm/eficonfig/NvmeOfCli.${arch}.efi"
+    cp -fv "ISO/VConfig.${arch}.efi" "host-vm/eficonfig/VConfig.${arch}.efi"
     popd
 }
 
@@ -387,23 +398,62 @@ install_edk2() {
         popd
         popd
     fi
+
+    # Set architecture-dependent build parameters
+    local edk2_build_arch edk2_build_pkg edk2_build_dir edk2_fv_code edk2_fv_vars edk2_efi_dir
+    case "$HOST_VM_ARCH" in
+        x86_64)
+            edk2_build_arch="X64"
+            edk2_build_pkg="OvmfPkg/OvmfPkgX64.dsc"
+            edk2_build_dir="Build/OvmfX64/DEBUG_GCC"
+            edk2_fv_code="FV/OVMF_CODE.fd"
+            edk2_fv_vars="FV/OVMF_VARS.fd"
+            edk2_efi_dir="X64"
+            ;;
+        aarch64)
+            edk2_build_arch="AARCH64"
+            edk2_build_pkg="ArmVirtPkg/ArmVirtQemu.dsc"
+            # NB: ArmVirtQemu.dsc spells OUTPUT_DIRECTORY "ArmVirtQemu-AArch64",
+            # not "-AARCH64" -- the path is case sensitive.
+            edk2_build_dir="Build/ArmVirtQemu-AArch64/DEBUG_GCC"
+            edk2_fv_code="FV/QEMU_EFI.fd"
+            edk2_fv_vars="FV/QEMU_VARS.fd"
+            edk2_efi_dir="AARCH64"
+            # Install cross-compiler if not present
+            if ! command -v aarch64-linux-gnu-gcc &>/dev/null ; then
+                sudo dnf install -y gcc-aarch64-linux-gnu
+            fi
+            export GCC_AARCH64_PREFIX=aarch64-linux-gnu-
+            ;;
+        *)
+            echo "Error: Unsupported HOST_VM_ARCH: $HOST_VM_ARCH"
+            exit 1
+            ;;
+    esac
+
     pushd edk2/edk2
     make -C BaseTools clean
     rm -rf Build
     rm -f build.log
     make -C BaseTools
     source edksetup.sh
-    build -t GCC -a X64 -p OvmfPkg/OvmfPkgX64.dsc -D NETWORK_SNP_ENABLE=FALSE -D NETWORK_IP6_ENABLE=FALSE \
+    build -t GCC -a "$edk2_build_arch" -p "$edk2_build_pkg" -D NETWORK_SNP_ENABLE=FALSE -D NETWORK_IP6_ENABLE=FALSE \
         -D NETWORK_ISCSI_ENABLE=FALSE -D NETWORK_PXE_BOOT_ENABLE=FALSE 2>&1 | tee -a build.log
+
+    if [ ! -d "$edk2_build_dir" ]; then
+        echo "Error: build output directory $PWD/$edk2_build_dir not found"
+        echo "       check OUTPUT_DIRECTORY in $edk2_build_pkg and see build.log"
+        exit 1
+    fi
 
     clean_edk2
 
     rm -f  $DIR/ISO/$OVMF_ZIP
 
-    cp -fv Build/OvmfX64/DEBUG_GCC/FV/OVMF_CODE.fd $DIR/ISO/OVMF_CODE.fd
-    cp -fv Build/OvmfX64/DEBUG_GCC/FV/OVMF_VARS.fd $DIR/ISO/OVMF_VARS.fd
-    cp -fv Build/OvmfX64/DEBUG_GCC/X64/VConfig.efi $DIR/ISO/VConfig.efi
-    cp -fv Build/OvmfX64/DEBUG_GCC/X64/NvmeOfCli.efi $DIR/ISO/NvmeOfCli.efi
+    cp -fv "$edk2_build_dir/$edk2_fv_code" "$DIR/ISO/OVMF_CODE.${HOST_VM_ARCH}.fd"
+    cp -fv "$edk2_build_dir/$edk2_fv_vars" "$DIR/ISO/OVMF_VARS.${HOST_VM_ARCH}.fd"
+    cp -fv "$edk2_build_dir/$edk2_efi_dir/VConfig.efi" "$DIR/ISO/VConfig.${HOST_VM_ARCH}.efi"
+    cp -fv "$edk2_build_dir/$edk2_efi_dir/NvmeOfCli.efi" "$DIR/ISO/NvmeOfCli.${HOST_VM_ARCH}.efi"
 
     install_edk2_to_host
 
@@ -413,7 +463,7 @@ install_edk2() {
 install_edk2_zip() {
     pushd $DIR
 
-    clean_edk2
+    clean_edk2 x86_64
 
     if [ ! -f ISO/$OVMF_ZIP ]; then
         pushd ISO
@@ -421,13 +471,18 @@ install_edk2_zip() {
         popd
     fi
 
-    if [ ! -f ISO/OVMF_CODE.fd ]; then
+    if [ ! -f ISO/OVMF_CODE.x86_64.fd ]; then
         pushd ISO
         unzip $OVMF_ZIP
+        # Rename to architecture-qualified names
+        mv -f OVMF_CODE.fd OVMF_CODE.x86_64.fd
+        mv -f OVMF_VARS.fd OVMF_VARS.x86_64.fd
+        mv -f NvmeOfCli.efi NvmeOfCli.x86_64.efi
+        mv -f VConfig.efi VConfig.x86_64.efi
         popd
     fi
 
-    install_edk2_to_host
+    install_edk2_to_host x86_64
 
     popd
 }

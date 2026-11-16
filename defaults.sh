@@ -34,6 +34,14 @@ SUBSYS_PORT="${SUBSYS_PORT:-4420}"
 
 QEMU_NETDEV="${QEMU_NETDEV:-rtl8139}"
 
+# Architecture of the host-vm. Supported values: "x86_64", "aarch64".
+# When set to aarch64, the EDK2 firmware must be cross-compiled from source
+# using './setup.sh edk2' — the pre-built zip artefacts (edk2_zip) only
+# provide x86_64 builds. Both architectures' firmware files can coexist
+# side by side (their filenames include the architecture). The QEMU system
+# binary and machine model are selected automatically based on this setting.
+HOST_VM_ARCH="${HOST_VM_ARCH:-x86_64}"
+
 # Serial numbers for nvme disks, used by target-vm/install.sh
 # Generated with SN=$(hexdump -vn8 -e'4/4 "%08X" 1 "\n"' /dev/urandom)
 # The generate_serial_number() function from vm-lib/common.sh does just this
