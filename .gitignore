@@ -47,9 +47,13 @@ artifacts/*
 host-vm/bootlog*
 host-vm/efi
 host-vm/OVMF_CODE.fd
+host-vm/OVMF_CODE.*.fd
+host-vm/OVMF_VARS.*.fd
 host-vm/vm_vars.fd
 host-vm/eficonfig/NvmeOfCli.efi
 host-vm/eficonfig/VConfig.efi
+host-vm/eficonfig/NvmeOfCli.*.efi
+host-vm/eficonfig/VConfig.*.efi
 host-vm/efi.tgz
 host-vm/copy_efi.sh
 host-vm/eficonfig/config

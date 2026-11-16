@@ -78,13 +78,16 @@ check_qargs() {
 }
 
 check_qemu_command() {
+    local arch="${1:-x86_64}"
+    local qemu_binary="qemu-system-${arch}"
+
     echo -n "using "
-    if ! command -v qemu-system-x86_64 ; then
-        echo " qemu-system-x86_64 is not installed"
+    if ! command -v "$qemu_binary" ; then
+        echo " $qemu_binary is not installed"
         exit 1
     fi
 
-    QEMU="$(command -v qemu-system-x86_64)"
+    QEMU="$(command -v "$qemu_binary")"
     if [[ $QEMU =~ "/usr/local" ]]; then
             BRIDGE_HELPER="/usr/local/libexec/qemu-bridge-helper"
     else

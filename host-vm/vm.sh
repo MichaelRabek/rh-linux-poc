@@ -137,8 +137,30 @@ fi
 # Remaining arguments are QARGS
 QARGS="$@"
 
+# Select architecture-dependent QEMU and firmware settings
+case "$HOST_VM_ARCH" in
+    x86_64)
+        QEMU_MACHINE="-M q35 -accel kvm -cpu host,+invtsc"
+        QEMU_DEBUGCON="-debugcon file:bootlog -global isa-debugcon.iobase=0x402"
+        OVMF_CODE_FILE="OVMF_CODE.x86_64.fd"
+        OVMF_VARS_FILE="OVMF_VARS.x86_64.fd"
+        ;;
+    aarch64)
+        QEMU_MACHINE="-M virt -accel kvm:tcg -cpu max"
+        # ArmVirtQemu sends debug output through the PL011 UART; capture it to
+        # the same bootlog file that x86_64 uses via the ISA debug console.
+        QEMU_DEBUGCON="-serial file:bootlog"
+        OVMF_CODE_FILE="OVMF_CODE.aarch64.fd"
+        OVMF_VARS_FILE="OVMF_VARS.aarch64.fd"
+        ;;
+    *)
+        echo "Error: Unsupported HOST_VM_ARCH: $HOST_VM_ARCH"
+        exit 1
+        ;;
+esac
+
 # Check QEMU installation and find the bridge helper
-check_qemu_command
+check_qemu_command "$HOST_VM_ARCH"
 
 # Setup network configuration based on the effective network setup
 if has_router && [ -n "$(get_bridge_slaves ${BRIDGE0_NAME} 2>/dev/null)" ] ; then
@@ -158,8 +180,9 @@ if [[ "$MODE" == "install" ]]; then
     CDROM="-cdrom $ISO_FILE"
 fi
 
-if [ ! -f eficonfig/NvmeOfCli.efi ]; then
-    echo "Error: $PWD/eficonfig/NvmeOfCli.efi not found!"
+if [ ! -f "eficonfig/NvmeOfCli.${HOST_VM_ARCH}.efi" ]; then
+    echo "Error: $PWD/eficonfig/NvmeOfCli.${HOST_VM_ARCH}.efi not found!"
+    echo "Run './setup.sh edk2' or './setup.sh edk2_zip' to build/install the firmware."
     exit 1
 fi
 
@@ -170,8 +193,9 @@ if [ "$OS_LOCATION" != "local" ] || [ "$LOCAL_HOST_VM_USE_NBFT" = "true" ]; then
     fi
 fi
 
-if [ ! -f OVMF_CODE.fd ]; then
-    echo "Error: $PWD/OVMF_CODE.fd not found!"
+if [ ! -f "$OVMF_CODE_FILE" ]; then
+    echo "Error: $PWD/$OVMF_CODE_FILE not found!"
+    echo "Run './setup.sh edk2' or './setup.sh edk2_zip' to build/install the firmware."
     exit 1
 fi
 
@@ -233,14 +257,14 @@ fi
 
 mkdir -p $PWD/.build
 cat > .build/start-vm.sh << EOF
-$QEMU -name $VMNAME -M q35 -accel kvm -cpu host,+invtsc -m 4G -smp 4 $QARGS \\
+$QEMU -name $VMNAME $QEMU_MACHINE -m 4G -smp 4 $QARGS \\
 -uuid $HOST_SYS_UUID \\
 $BOOT_OPTIONS \\
 $CDROM \\
 $BOOT_DISK \\
--debugcon file:bootlog -global isa-debugcon.iobase=0x402 \\
+$QEMU_DEBUGCON \\
 -device virtio-rng \\
--drive if=pflash,format=raw,readonly=on,file=OVMF_CODE.fd \\
+-drive if=pflash,format=raw,readonly=on,file=$OVMF_CODE_FILE \\
 $VM_VARS_FLASH \\
 $EFI_DISK \\
 $NET0_NET \\

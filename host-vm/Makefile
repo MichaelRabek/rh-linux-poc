@@ -11,6 +11,8 @@ SHELL := bash
 .SHELLFLAGS := -eo pipefail -c
 
 VMNAME := $(shell basename $$PWD)
+HOST_VM_ARCH := $(shell source ../defaults.sh 2>/dev/null && echo $$HOST_VM_ARCH)
+HOST_VM_ARCH ?= x86_64
 DRIVE_CAP ?= 70G
 QEMU_ARGS ?= ""
 USE_COPR ?=
@@ -95,7 +97,7 @@ setup: vm_vars.fd .build/hostid
 .PHONY: start-local
 start-local: disks/boot.qcow2 $(SETUP_SCRIPT)
 	@source ../vm-lib/colors.sh && \
-		if pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null; then \
+		if pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null; then \
 			echo -e "$${YELLOW}WARNING$${NC} $(VMNAME) is already running"; \
 		fi
 	bash ./$(SETUP_SCRIPT) $(_DISPLAY_ARGS) start local -- $(QEMU_ARGS)
@@ -103,7 +105,7 @@ start-local: disks/boot.qcow2 $(SETUP_SCRIPT)
 .PHONY: install-local
 install-local: iso disks/boot.qcow2 $(ISO)
 	@source ../vm-lib/colors.sh && \
-		if pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null; then \
+		if pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null; then \
 			echo -e "$${YELLOW}WARNING$${NC} $(VMNAME) is already running"; \
 		fi
 	bash ./$(SETUP_SCRIPT) -i $(ISO) $(_DISPLAY_ARGS) install local -- $(QEMU_ARGS)
@@ -111,7 +113,7 @@ install-local: iso disks/boot.qcow2 $(ISO)
 .PHONY: install-remote
 install-remote: iso $(ISO)
 	@source ../vm-lib/colors.sh && \
-		if pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null; then \
+		if pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null; then \
 			echo -e "$${YELLOW}WARNING$${NC} $(VMNAME) is already running"; \
 		fi
 	bash ./$(SETUP_SCRIPT) -i $(ISO) $(_DISPLAY_ARGS) install remote -- $(QEMU_ARGS)
@@ -119,7 +121,7 @@ install-remote: iso $(ISO)
 .PHONY: install-efidisk
 install-efidisk: iso $(ISO) efidisk
 	@source ../vm-lib/colors.sh && \
-		if pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null; then \
+		if pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null; then \
 			echo -e "$${YELLOW}WARNING$${NC} $(VMNAME) is already running"; \
 		fi
 	bash ./$(SETUP_SCRIPT) nbft-setup $(_DISPLAY_ARGS)
@@ -127,7 +129,7 @@ install-efidisk: iso $(ISO) efidisk
 .PHONY: start-remote
 start-remote:
 	@source ../vm-lib/colors.sh && \
-		if pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null; then \
+		if pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null; then \
 			echo -e "$${YELLOW}WARNING$${NC} $(VMNAME) is already running"; \
 		fi
 	bash ./$(SETUP_SCRIPT) $(_DISPLAY_ARGS) start remote -- $(QEMU_ARGS)
@@ -341,11 +343,11 @@ eficonfig/config: eficonfig/config.in eficonfig/config2.in
 	@echo "EFI Configuration file created successfully"
 	@echo ""
 
-efidisk: efidisk.in eficonfig/startup.nsh eficonfig/VConfig.efi eficonfig/NvmeOfCli.efi eficonfig/config .build/hostid
-	@echo "efidisk: copy vm_vars.fd"
+efidisk: efidisk.in eficonfig/startup.nsh eficonfig/VConfig.$(HOST_VM_ARCH).efi eficonfig/NvmeOfCli.$(HOST_VM_ARCH).efi eficonfig/config .build/hostid
+	@echo "efidisk: copy vm_vars.fd ($(HOST_VM_ARCH))"
 # Tolerate a missing or non-empty leftover efi/ dir without masking later failures
 	[ -d efi ] && rmdir efi || true
-	cp -f ../ISO/OVMF_VARS.fd vm_vars.fd
+	cp -f ../ISO/OVMF_VARS.$(HOST_VM_ARCH).fd vm_vars.fd
 	cp -v efidisk.in efidisk
 
 	sudo losetup -D loop1
@@ -357,8 +359,8 @@ efidisk: efidisk.in eficonfig/startup.nsh eficonfig/VConfig.efi eficonfig/NvmeOf
 	sudo mount -t vfat -o loop,offset=1048576 $$PWD/efidisk $$PWD/efi
 	sudo mkdir -p $$PWD/efi/EFI/BOOT
 	sudo cp -v $$PWD/eficonfig/startup.nsh $$PWD/efi/EFI/BOOT
-	sudo cp -v $$PWD/eficonfig/NvmeOfCli.efi $$PWD/efi/EFI/BOOT
-	sudo cp -v $$PWD/eficonfig/VConfig.efi $$PWD/efi/EFI/BOOT
+	sudo cp -v $$PWD/eficonfig/NvmeOfCli.$(HOST_VM_ARCH).efi $$PWD/efi/EFI/BOOT/NvmeOfCli.efi
+	sudo cp -v $$PWD/eficonfig/VConfig.$(HOST_VM_ARCH).efi $$PWD/efi/EFI/BOOT/VConfig.efi
 	sudo cp -v $$PWD/eficonfig/config $$PWD/efi/EFI/BOOT
 	sudo umount $$PWD/efi
 	rmdir efi
@@ -366,7 +368,7 @@ efidisk: efidisk.in eficonfig/startup.nsh eficonfig/VConfig.efi eficonfig/NvmeOf
 .PHONY: vm_vars.fd
 vm_vars.fd: eficonfig/config nvmeof-utils/ovmf_vars_set
 	@echo "vm_vars.fd: copy vm_vars.fd"
-	cp --remove-destination ../ISO/OVMF_VARS.fd $@
+	cp --remove-destination ../ISO/OVMF_VARS.$(HOST_VM_ARCH).fd $@
 	./nvmeof-utils/ovmf_vars_set $@ $<
 
 nvmeof-utils/ovmf_vars_set: nvmeof-utils/ovmf_vars_set.c
@@ -446,12 +448,12 @@ clean: clean-config
 
 .PHONY: is-running
 is-running:
-	@pgrep -f "[q]emu-system-x86.*$(VMNAME)" > /dev/null && echo "YES" || echo "NO"
+	@pgrep -f "[q]emu-system-.*$(VMNAME)" > /dev/null && echo "YES" || echo "NO"
 
 # We put q in [] to prevent 'kill' from killing its parent shell process
 .PHONY: kill
 kill:
-	@if [ -n "$$(pgrep -f "[q]emu-system-x86.*$(VMNAME)")" ] ; then \
-		kill $$(pgrep -f "[q]emu-system-x86.*$(VMNAME)") ; \
+	@if [ -n "$$(pgrep -f "[q]emu-system-.*$(VMNAME)")" ] ; then \
+		kill $$(pgrep -f "[q]emu-system-.*$(VMNAME)") ; \
 	fi
 
