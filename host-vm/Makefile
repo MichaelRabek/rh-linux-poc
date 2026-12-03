@@ -186,7 +186,7 @@ iso: .diso
 
 .PHONY: .diso
 .diso:
-	@source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA MIRROR_OPENSUSE MIRROR_UBUNTU && python3 ../iso_selector.py
+	@source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA MIRROR_OPENSUSE MIRROR_UBUNTU && python3 ../iso_selector.py --arch $(HOST_VM_ARCH)
 
 disks/%.qcow2:
 	mkdir -p disks
