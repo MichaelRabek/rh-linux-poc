@@ -39,7 +39,8 @@ QEMU_NETDEV="${QEMU_NETDEV:-rtl8139}"
 # using './setup.sh edk2' — the pre-built zip artefacts (edk2_zip) only
 # provide x86_64 builds. Both architectures' firmware files can coexist
 # side by side (their filenames include the architecture). The QEMU system
-# binary and machine model are selected automatically based on this setting.
+# binary and machine model are selected automatically based on this setting,
+# as is the architecture of the host-vm installation ISO.
 HOST_VM_ARCH="${HOST_VM_ARCH:-x86_64}"
 
 # Serial numbers for nvme disks, used by target-vm/install.sh
@@ -100,7 +101,10 @@ LOCAL_HOST_VM_USE_NBFT="${LOCAL_HOST_VM_USE_NBFT:-false}"
 # e.g. when verifying a fix for the underlying OS bug.
 WORKAROUND_NBFT_STATIC_ROUTING_BUG="${WORKAROUND_NBFT_STATIC_ROUTING_BUG:-1}"
 
-MIRROR_CENTOS="${MIRROR_CENTOS:-https://mirror.stream.centos.org/10-stream/BaseOS/x86_64/iso/}"
+# Base URLs of the mirrors ISO files are downloaded from. The ISO selector
+# substitutes '@arch@' with the architecture it was asked for ($HOST_VM_ARCH
+# for the host-vm, always x86_64 for the target-vm).
+MIRROR_CENTOS="${MIRROR_CENTOS:-https://mirror.stream.centos.org/10-stream/BaseOS/@arch@/iso/}"
 MIRROR_FEDORA="${MIRROR_FEDORA:-https://download.fedoraproject.org/pub/fedora/linux/}"
 
 EDK2_REPO_URL="${EDK2_REPO_URL:-https://github.com/timberland-sig/edk2.git}"

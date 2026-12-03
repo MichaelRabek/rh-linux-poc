@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0+
 
+import argparse
 import html.parser
 import os
 import re
@@ -11,6 +12,32 @@ import urllib.error
 import urllib.request
 
 from blessed import Terminal
+
+
+# Architectures that can show up as a path component of a mirror URL or inside
+# an ISO file name. Used to retarget mirror URLs and to skip ISOs built for a
+# different architecture.
+ARCHES = ("x86_64", "aarch64", "i386", "ppc64le", "s390x")
+DEFAULT_ARCH = "x86_64"
+
+# Architecture the ISO is downloaded for, set once by _parse_args()
+ARCH = DEFAULT_ARCH
+
+
+# Sentinel resolver: pick an already downloaded ISO from the local ISO/ directory
+LOCAL = "local"
+
+CHOICES = [
+    ("CentOS Stream 10",          lambda: _resolve_direct("MIRROR_CENTOS"), False),
+    ("Fedora (latest)",           lambda: _resolve_fedora(),                False),
+    ("Fedora (latest) + Copr",    lambda: _resolve_fedora(),                True),
+    ("Fedora 44",                 lambda: _resolve_fedora(44),              False),
+    ("Fedora 44 + Copr",          lambda: _resolve_fedora(44),              True),
+    ("Fedora 43",                 lambda: _resolve_fedora(43),              False),
+    ("Custom ISO download link",  None,                                     False),
+    ("Local ISO file",            LOCAL,                                    False),
+]
+
 
 # Force IPv4 to avoid slow IPv6 fallback (Python lacks Happy Eyeballs)
 _orig_getaddrinfo = socket.getaddrinfo
@@ -74,6 +101,28 @@ def _fetch_links(url):
     return parser.links, effective_url
 
 
+def _mirror_url_for_arch(url):
+    """Point a mirror URL at $ARCH.
+
+    Mirrors keep one tree per architecture (.../BaseOS/x86_64/iso/). An explicit
+    '@arch@' placeholder is substituted; otherwise the architecture path
+    component is rewritten, so mirror URLs that predate aarch64 support (and
+    still spell out x86_64) keep working unchanged.
+    """
+    if "@arch@" in url:
+        return url.replace("@arch@", ARCH)
+    parts = url.split("/")
+    return "/".join(ARCH if part in ARCHES else part for part in parts)
+
+
+def _is_other_arch(name):
+    if ARCH not in ARCHES:
+        # Unknown architecture: no reliable way to tell ours from theirs
+        return False
+    low = name.lower()
+    return any(a in low for a in ARCHES if a != ARCH)
+
+
 def _find_dvd_iso(base_url):
     links, effective_url = _fetch_links(base_url)
     candidates = []
@@ -84,6 +133,10 @@ def _find_dvd_iso(base_url):
         if "boot" in low or "netinst" in low:
             continue
         if "dvd" not in low:
+            continue
+        # Mirrors that mix architectures in one directory, and mirror URLs with
+        # no architecture component, can offer ISOs we cannot boot
+        if _is_other_arch(low):
             continue
         candidates.append(link)
     if len(candidates) == 0:
@@ -105,20 +158,20 @@ def _resolve_from_urls(urls):
         except (urllib.error.HTTPError, urllib.error.URLError, OSError) as e:
             errors.append(f"  {url}: {e}")
     detail = "\n".join(errors)
-    raise RuntimeError(f"No DVD ISO found. Tried:\n{detail}")
+    raise RuntimeError(f"No {ARCH} DVD ISO found. Tried:\n{detail}")
 
 
 def _resolve_direct(env_var):
     urls = os.environ.get(env_var, "").split()
     if len(urls) == 0:
         raise RuntimeError(f"No mirror URLs configured (${env_var} is empty, check defaults.sh)")
-    return _resolve_from_urls(urls)
+    return _resolve_from_urls([_mirror_url_for_arch(u) for u in urls])
 
 
 def _fedora_iso_urls(base, version):
     return [
-        f"{base}releases/{version}/Server/x86_64/iso/",
-        f"{base}development/{version}/Server/x86_64/iso/",
+        f"{base}releases/{version}/Server/{ARCH}/iso/",
+        f"{base}development/{version}/Server/{ARCH}/iso/",
     ]
 
 
@@ -141,24 +194,10 @@ def _resolve_fedora(version=None):
         raise RuntimeError("No mirror URL configured ($MIRROR_FEDORA is empty, check defaults.sh)")
     if not base.endswith("/"):
         base += "/"
+    base = _mirror_url_for_arch(base)
     if version is None:
         version = _fedora_latest_version(base)
     return _resolve_from_urls(_fedora_iso_urls(base, version))
-
-
-# Sentinel resolver: pick an already downloaded ISO from the local ISO/ directory
-LOCAL = "local"
-
-CHOICES = [
-    ("CentOS Stream 10",          lambda: _resolve_direct("MIRROR_CENTOS"), False),
-    ("Fedora (latest)",            lambda: _resolve_fedora(),                False),
-    ("Fedora (latest) + Copr",    lambda: _resolve_fedora(),                True),
-    ("Fedora 44",                  lambda: _resolve_fedora(44),              False),
-    ("Fedora 44 + Copr",          lambda: _resolve_fedora(44),              True),
-    ("Fedora 43",                  lambda: _resolve_fedora(43),              False),
-    ("Custom ISO download link",   None,                                     False),
-    ("Local ISO file",             LOCAL,                                    False),
-]
 
 
 def _tui_select(title, labels):
@@ -214,12 +253,27 @@ def _select_local_iso(iso_dir):
     return names[index]
 
 
+def _parse_args():
+    """Parse the command line, storing the chosen architecture in ARCH."""
+    global ARCH
+
+    parser = argparse.ArgumentParser(description="Select and download an installation ISO.")
+    parser.add_argument(
+        "--arch",
+        default=os.environ.get("HOST_VM_ARCH") or DEFAULT_ARCH,  # None or <any> = <any>
+        help="architecture of the ISO to download, taken from $HOST_VM_ARCH "
+             "(see defaults.sh) when unset (default: %(default)s)",
+    )
+    ARCH = parser.parse_args().arch
+
+
 def main():
+    _parse_args()
     script_dir = os.path.dirname(os.path.abspath(__file__))
     state_dir = os.getcwd()
     iso_dir = os.path.join(script_dir, "ISO")
 
-    selection = _tui_select("Select an OS to use", [label for label, _, _ in CHOICES])
+    selection = _tui_select(f"Select an OS to use ({ARCH})", [label for label, _, _ in CHOICES])
     if selection is None:
         print("Cancelled.")
         sys.exit(0)
@@ -250,7 +304,7 @@ def main():
             print("No URL provided.")
             sys.exit(1)
     else:
-        print(f"Finding latest {label} DVD ISO...")
+        print(f"Finding latest {label} {ARCH} DVD ISO...")
         try:
             url = resolver()
         except Exception as e:

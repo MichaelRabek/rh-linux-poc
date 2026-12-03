@@ -146,7 +146,7 @@ case "$HOST_VM_ARCH" in
         OVMF_VARS_FILE="OVMF_VARS.x86_64.fd"
         ;;
     aarch64)
-        QEMU_MACHINE="-M virt -accel kvm:tcg -cpu max"
+        QEMU_MACHINE="-M virt -accel tcg -cpu max"
         # ArmVirtQemu sends debug output through the PL011 UART; capture it to
         # the same bootlog file that x86_64 uses via the ISA debug console.
         QEMU_DEBUGCON="-serial file:bootlog"

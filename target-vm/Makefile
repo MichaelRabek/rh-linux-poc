@@ -128,16 +128,21 @@ xterm:
 	xterm -T target-vm -n target-vm -sl 2048 -sb -e ssh -Y -A -i $$(realpath $$PWD/../.ssh/id_ecdsa) ssh://root@$${ip_addr} &
 
 
+# The target-vm always runs on x86_64 (see vm.sh), so its ISO never follows
+# $HOST_VM_ARCH. The architecture is passed explicitly to keep an aarch64
+# host-vm setting out of the target-vm ISO selection.
+ISO_ARCH := x86_64
+
 .PHONY: iso
 .ONESHELL: iso
 iso:
 	@old=$$(cat .diso 2>/dev/null); old_mtime=$$(stat -c %Y .diso 2>/dev/null)
-	source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA && python3 ../iso_selector.py
+	source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA && python3 ../iso_selector.py --arch $(ISO_ARCH)
 	new=$$(cat .diso 2>/dev/null)
 	if [ "$$old" = "$$new" ] && [ -n "$$old_mtime" ]; then touch -d @$$old_mtime .diso; fi
 
 .diso:
-	@source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA && python3 ../iso_selector.py
+	@source ../defaults.sh && export MIRROR_CENTOS MIRROR_FEDORA && python3 ../iso_selector.py --arch $(ISO_ARCH)
 
 # This file must be re-built every time because it depends on environment variables
 .PHONY: .build/tcp.json
