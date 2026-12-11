@@ -13,6 +13,11 @@ unset _DEFAULTS_DIR
 COPR_PROJECT="${COPR_PROJECT:-NBFT}"
 COPR_USER="${COPR_USER:-johnmeneghini}"
 
+# Copr repo providing the lorax build used to compose the installer ISOs.
+# Enabled (and upgraded from) by "./setup.sh devel".
+LORAX_COPR_REPO="${LORAX_COPR_REPO:-mrabek/lorax}"
+LORAX_COPR_HUB="${LORAX_COPR_HUB:-copr.fedorainfracloud.org}"
+
 # These are the system UUID, Host NQN and Host ID for the target-vm
 # The TARGET_SYS_UUID is generated with TARGET_SYS_UUID="$(uuidgen)"
 TARGET_SYS_UUID="${TARGET_SYS_UUID:-a53caec2-eb2d-4bca-819e-f2bbfb10e1fa}"

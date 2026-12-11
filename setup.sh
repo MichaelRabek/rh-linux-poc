@@ -79,8 +79,28 @@ install_devel_pkgs() {
 }
 
 
+# Make sure the lorax Copr repo is enabled and lorax is up to date.
+# This deliberately runs on every invocation, independent of the .devel
+# lock file, so that a new lorax build gets picked up.
+install_lorax_copr() {
+    local repo_id="copr:${LORAX_COPR_HUB}:${LORAX_COPR_REPO/\//:}"
+
+    if dnf repolist --enabled 2>/dev/null | grep -q "^${repo_id}[[:space:]]"; then
+        echo " : Copr repo $LORAX_COPR_REPO is already enabled"
+    else
+        echo " : enabling Copr repo $LORAX_COPR_REPO"
+        sudo dnf -y copr enable "$LORAX_COPR_REPO"
+    fi
+
+    echo " : upgrading lorax"
+    sudo dnf -y upgrade lorax
+}
+
 install_devel() {
     install_user
+
+    install_lorax_copr
+
     if [ ! -f .devel ]; then
         echo " : Installing developer environment"
 
